@@ -17,6 +17,7 @@ jobs:
   test:
     name: Test (${{ matrix.service }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +43,7 @@ jobs:
   docker-build:
     name: Docker build (${{ matrix.service }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: test
     strategy:
       fail-fast: false
@@ -65,6 +67,7 @@ jobs:
   validate-manifests:
     name: Validate Kubernetes manifests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
