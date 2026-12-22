@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'AGENTS.md', '.gitignore']
   pull_request:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'AGENTS.md', '.gitignore']
 
 permissions:
   contents: read

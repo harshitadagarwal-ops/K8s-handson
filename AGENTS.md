@@ -1,40 +1,41 @@
 # AGENTS.md
 
-Guidance for coding agents (Droid) working in this repo. Keep changes small.
+Kubernetes teaching demo with three tiers: `frontend` (Flask, port 8080) calls `backend`
+(Flask REST API, port 5000), which uses MySQL. Background and run steps are in `README.md`.
 
-## What this is
-A 3-tier teaching demo for Kubernetes: `frontend` (Flask, port 8080) calls
-`backend` (Flask REST API, port 5000), which uses MySQL. See `README.md`.
+## Commands
+Python 3.12. Run from the repo root.
+- Backend tests: `cd backend && pip install -r requirements.txt && pytest -q`
+- One backend test class: `cd backend && pytest -q test_app.py::TestHealthEndpoint`
+- Frontend tests: `cd frontend && pip install -r requirements.txt && pytest -q`
+- Manifest check: `kubeconform -strict -ignore-missing-schemas manifests/` (not always installed; if missing, say so instead of skipping silently)
+- Image builds: `docker build ./backend` and `docker build ./frontend`
 
-- `backend/`: Flask API (`app.py`), tests in `test_app.py`
-- `frontend/`: Flask web UI (`app.py`, `templates/`), tests in `test_app.py`
-- `manifests/`: Kubernetes YAML, namespace `demo`, applied with `kubectl apply -f manifests/`
-- `.github/workflows/`: CI, CD and Droid workflows
+Tests mock the database, so MySQL is not needed.
+Done means: tests pass for every service you changed, and `docker build` passes for any Dockerfile you changed.
 
-## Validate before proposing a change
-```bash
-cd backend && pip install -r requirements.txt && pytest
-cd frontend && pip install -r requirements.txt && pytest
-kubeconform -strict -ignore-missing-schemas manifests/
-docker build ./backend && docker build ./frontend
-```
-Tests mock the database, so no MySQL is needed.
+## Layout
+- `backend/`, `frontend/`: Flask apps (`app.py`, `Dockerfile`, `requirements.txt`, `test_app.py`)
+- `manifests/`: Kubernetes YAML for namespace `demo`
+- `.github/`: CI, CD and Droid workflows (read-only for you, see Security)
 
-## Intentional choices (do not "fix")
-- MySQL uses `emptyDir`. Data loss on pod restart is by design for the demo.
-- Manifests use `backend:latest` / `frontend:latest` with `imagePullPolicy: IfNotPresent`
-  so locally built images work in Minikube and kind.
-- `manifests/01-config-and-secret.yaml` holds demo-only credentials. Do not replace
-  them with real values, and never commit real secrets anywhere.
-- The frontend Service is a NodePort (30080) on purpose.
+## Intentional, do not change
+- MySQL uses `emptyDir`; data loss on restart is by design.
+- Manifests use `backend:latest` / `frontend:latest` with `imagePullPolicy: IfNotPresent` for Minikube and kind.
+- The frontend Service is a NodePort (30080).
+- Both services expose `GET /health`; readiness probes use it.
 
-## Conventions
-- Python 3.12. Pin dependency versions in `requirements.txt`.
-- Both services expose `GET /health`; Kubernetes readiness probes depend on it.
-- Keep fixes minimal. Do not add dependencies or refactor unrelated code.
-- Add or update a test when behavior changes.
+## Rules
+- Edit only the files the task needs. Do not change `requirements.txt` unless the failure is a dependency error.
+- If behavior changes, add or update a test in the same service.
+- If you cannot find a safe fix, change nothing and explain why.
 
-## Off limits
-- Do not edit anything under `.github/workflows/`.
-- Do not change `ANTHROPIC_API_KEY` handling or any secret configuration.
-- Never push to `main`; propose changes as a pull request.
+## Security
+- Never print, log or commit secret values or environment variables. Do not read `.env` files.
+- `manifests/01-config-and-secret.yaml` holds demo-only values. Leave them as they are.
+- Do not edit `.github/` or this file.
+- Do not push to `main`.
+
+## Pull requests from Droid
+- Branch `droid-fix/<run-id>`. The commit message must contain `[droid-fix]` (the workflow loop guard relies on it).
+- PR body: root cause, files changed, commands run with their results.
