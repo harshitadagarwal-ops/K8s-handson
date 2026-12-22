@@ -1,0 +1,41 @@
+name: Setup Droid
+description: Install the Droid CLI and configure the BYOK Anthropic model (custom:ci-claude).
+
+# The caller job must set ANTHROPIC_API_KEY in its environment and check out
+# the repository first (a local action needs the repo on disk).
+runs:
+  using: composite
+  steps:
+    - name: Check secret
+      shell: bash
+      run: |
+        if [ -z "$ANTHROPIC_API_KEY" ]; then
+          echo "::error::Add the ANTHROPIC_API_KEY repository secret."
+          exit 1
+        fi
+
+    - name: Install Droid CLI
+      shell: bash
+      run: |
+        curl -fsSL https://app.factory.ai/cli | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "$HOME/bin" >> "$GITHUB_PATH"
+
+    - name: Configure BYOK model
+      shell: bash
+      run: |
+        mkdir -p ~/.factory
+        cat > ~/.factory/settings.json <<'EOF'
+        {
+          "customModels": [
+            {
+              "id": "custom:ci-claude",
+              "displayName": "ci-claude",
+              "model": "claude-sonnet-4-6",
+              "baseUrl": "https://api.anthropic.com",
+              "apiKey": "${ANTHROPIC_API_KEY}",
+              "provider": "anthropic"
+            }
+          ]
+        }
+        EOF
