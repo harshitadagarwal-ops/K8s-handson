@@ -87,6 +87,8 @@ def add_message():
     text = (data.get("text") or "").strip()
     if not text:
         return jsonify(error="'text' is required"), 400
+    if len(text) > 255:  # matches messages.text VARCHAR(255)
+        return jsonify(error="'text' must be 255 characters or fewer"), 400
     try:
         conn = get_connection()
         with conn.cursor() as cur:
