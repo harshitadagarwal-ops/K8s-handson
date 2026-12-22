@@ -1,0 +1,85 @@
+name: Droid review
+
+# Droid integration test: runs `droid exec` read-only on pull requests using a
+# BYOK Anthropic key. Non-blocking while the integration is being evaluated.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  droid:
+    name: droid exec
+    # Fork PRs do not receive secrets.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check secret
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY repository secret."
+            exit 1
+          fi
+
+      - name: Install Droid CLI
+        run: |
+          curl -fsSL https://app.factory.ai/cli | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Configure BYOK model
+        run: |
+          mkdir -p ~/.factory
+          cat > ~/.factory/settings.json <<'EOF'
+          {
+            "customModels": [
+              {
+                "id": "custom:ci-claude",
+                "displayName": "ci-claude",
+                "model": "claude-sonnet-4-6",
+                "baseUrl": "https://api.anthropic.com",
+                "apiKey": "${ANTHROPIC_API_KEY}",
+                "provider": "anthropic"
+              }
+            ]
+          }
+          EOF
+
+      - name: Review changes (read-only)
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || 'HEAD~1' }}"
+          git diff "$BASE"...HEAD > /tmp/changes.diff || true
+          droid exec -m custom:ci-claude -o json \
+            "Review the diff in /tmp/changes.diff for bugs, security issues and Kubernetes misconfigurations. Be concise." \
+            | tee droid-result.json
+
+      - name: Show result summary
+        if: always()
+        run: |
+          jq -r '"error=\(.is_error) turns=\(.num_turns) usage=\(.usage|tostring)"' droid-result.json || true
+          jq -r '.result' droid-result.json >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Post review comment
+        if: github.event_name == 'pull_request' && success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          jq -r '.result' droid-result.json > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: droid-result
+          path: droid-result.json
