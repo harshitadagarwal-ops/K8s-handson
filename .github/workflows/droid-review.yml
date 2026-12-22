@@ -1,7 +1,7 @@
 name: Droid review
 
 # Runs `droid exec` read-only on pull requests using the BYOK Anthropic key and
-# keeps a single, updated review comment on the PR.
+# keeps a single, updated pull request review on the PR.
 on:
   pull_request:
     branches: [main]
@@ -47,8 +47,9 @@ jobs:
           jq -r '"error=\(.is_error) turns=\(.num_turns) usage=\(.usage|tostring)"' /tmp/droid-result.json || true
           jq -r '.result // empty' /tmp/droid-result.json >> "$GITHUB_STEP_SUMMARY" || true
 
-      # One comment per PR: update it in place on each push.
-      - name: Post or update review comment
+      # One review per PR: update it in place on each push. It is a review, not a
+      # comment, because GitHub lists only review authors under Reviewers.
+      - name: Post or update review
         if: github.event_name == 'pull_request' && success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -61,12 +62,12 @@ jobs:
             echo
             jq -r '.result // "No result returned."' /tmp/droid-result.json
           } > /tmp/comment.md
-          ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
-                 --jq ".[] | select(.body | startswith(\"${MARK}\")) | .id" | tail -n1)
+          ID=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" --paginate \
+                 --jq ".[] | select((.body // \"\") | startswith(\"${MARK}\")) | .id" | tail -n1)
           if [ -n "$ID" ]; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F body=@/tmp/comment.md
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews/${ID}" -F body=@/tmp/comment.md
           else
-            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/comment.md
+            gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --comment --body-file /tmp/comment.md
           fi
 
       - uses: actions/upload-artifact@v4

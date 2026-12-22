@@ -85,7 +85,8 @@ jobs:
             echo
             jq -r '.result // "No result returned."' /tmp/droid-result.json
           } > /tmp/comment.md
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/comment.md
+          # A review, not a comment: GitHub lists only review authors under Reviewers.
+          gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --comment --body-file /tmp/comment.md
 
       - name: Report failure
         if: failure()
