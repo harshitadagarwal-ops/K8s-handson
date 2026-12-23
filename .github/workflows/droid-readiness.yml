@@ -1,0 +1,91 @@
+name: Droid readiness report
+
+# Scores the repository with Droid's /readiness-report (Agent Readiness Model)
+# using the BYOK Anthropic key. The report stays on the runner (it is not
+# uploaded to Factory) and is published as a job summary and an artifact.
+#
+# It is slow (about 10 to 25 minutes) and token-heavy, so it runs weekly or by
+# hand, not on every PR. It also runs once on a PR that edits this file, so the
+# workflow can be tested before it is merged.
+on:
+  workflow_dispatch:
+    inputs:
+      min_level:
+        description: "Fail if the readiness level is below this (0 = never fail)"
+        required: false
+        default: "0"
+  schedule:
+    - cron: "0 3 * * 1"
+  pull_request:
+    paths:
+      - ".github/workflows/droid-readiness.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droid-readiness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  readiness:
+    name: Readiness report
+    # Fork PRs do not receive secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      MIN_LEVEL: ${{ inputs.min_level || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-droid
+
+      - name: Run readiness report (read-only)
+        run: |
+          droid exec -m custom:ci-claude -o json "/readiness-report" | tee /tmp/readiness.json
+
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo "## Droid readiness report"
+            echo
+            jq -r '.result // "No result returned."' /tmp/readiness.json
+            echo
+            jq -r '"_duration_ms=\(.duration_ms) turns=\(.num_turns) usage=\(.usage|tostring)_"' /tmp/readiness.json
+          } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Extract level
+        id: level
+        run: |
+          LEVEL=$(jq -r '.result // ""' /tmp/readiness.json | grep -m1 -A1 '^# Level' | tail -n1 | grep -oE '[0-9]+' | head -n1 || true)
+          echo "level=${LEVEL:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "Readiness level: ${LEVEL:-unknown}"
+          echo "**Readiness level: ${LEVEL:-unknown}**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Gate on minimum level
+        if: env.MIN_LEVEL != '0'
+        env:
+          LEVEL: ${{ steps.level.outputs.level }}
+        run: |
+          if ! [[ "$LEVEL" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not read the readiness level from the report."
+            exit 1
+          fi
+          if [ "$LEVEL" -lt "$MIN_LEVEL" ]; then
+            echo "::error::Readiness level ${LEVEL} is below the minimum ${MIN_LEVEL}."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: readiness-report
+          path: |
+            /tmp/readiness.json
+            .factory/readiness-report.json
+          if-no-files-found: ignore
